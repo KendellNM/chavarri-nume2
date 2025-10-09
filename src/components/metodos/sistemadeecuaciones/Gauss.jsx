@@ -1,15 +1,18 @@
 import React, { useState, useCallback } from 'react';
-import { intercambiarFilas, sumarMultiploFila } from './utilidades/transformacionesElementales';
+import { solveGauss } from './utilidades/gaussUtils';
+import { solveGaussJordan } from './utilidades/gaussUtils';
 import Matriz from '../../matriz/matriz';
+import StepCard from './StepCard';
 
 const Gauss = () => {
   const [size, setSize] = useState(2);
   const [customSize, setCustomSize] = useState('');
   const [matrix, setMatrix] = useState(Array(2).fill().map(() => Array(3).fill(0)));
-  const MAX_EQUATIONS = 15; // Límite práctico para evitar problemas de rendimiento
+  const MAX_EQUATIONS = 15;
   const [solution, setSolution] = useState(null);
   const [steps, setSteps] = useState([]);
   const [error, setError] = useState('');
+  const [method, setMethod] = useState('gauss'); // 'gauss' | 'gauss-jordan'
 
   const handleSizeChange = (e) => {
     const value = e.target.value;
@@ -17,11 +20,17 @@ const Gauss = () => {
     
     const newSize = parseInt(value);
     if (!isNaN(newSize) && newSize >= 2) {
-      setSize(newSize);
-      setMatrix(Array(newSize).fill().map(() => Array(newSize + 1).fill(0)));
+      if (newSize > MAX_EQUATIONS) {
+        setError(`Máximo permitido: ${MAX_EQUATIONS} ecuaciones.`);
+        setSize(MAX_EQUATIONS);
+        setMatrix(Array(MAX_EQUATIONS).fill().map(() => Array(MAX_EQUATIONS + 1).fill(0)));
+      } else {
+        setError('');
+        setSize(newSize);
+        setMatrix(Array(newSize).fill().map(() => Array(newSize + 1).fill(0)));
+      }
       setSolution(null);
       setSteps([]);
-      setError('');
     }
   };
 
@@ -33,69 +42,8 @@ const Gauss = () => {
   const gaussElimination = () => {
     try {
       setError('');
-      const n = matrix.length;
-      let augmentedMatrix = matrix.map(row => [...row]);
-      const newSteps = [];
-      
-      // Validar que no haya filas vacías
-      for (let i = 0; i < n; i++) {
-        if (augmentedMatrix[i].some(isNaN)) {
-          throw new Error('Por favor, complete todos los campos de la matriz');
-        }
-      }
-      
-      // Forward elimination
-      for (let i = 0; i < n; i++) {
-        // Partial pivoting
-        let maxRow = i;
-        for (let k = i + 1; k < n; k++) {
-          if (Math.abs(augmentedMatrix[k][i]) > Math.abs(augmentedMatrix[maxRow][i])) {
-            maxRow = k;
-          }
-        }
-        
-        // Swap rows if necessary
-        if (maxRow !== i) {
-          augmentedMatrix = intercambiarFilas(augmentedMatrix, i, maxRow);
-          newSteps.push({
-            type: 'swap',
-            row1: i,
-            row2: maxRow,
-            matrix: JSON.parse(JSON.stringify(augmentedMatrix))
-          });
-        }
-
-        // Check for singular matrix
-        const pivot = augmentedMatrix[i][i];
-        if (Math.abs(pivot) < 1e-10) {
-          throw new Error('El sistema no tiene solución única (matriz singular)');
-        }
-
-        // Eliminate other rows
-        for (let j = i + 1; j < n; j++) {
-          const factor = augmentedMatrix[j][i] / pivot;
-          // R_j = R_j - factor * R_i
-          augmentedMatrix = sumarMultiploFila(augmentedMatrix, j, i, -factor);
-          newSteps.push({
-            type: 'eliminate',
-            targetRow: j,
-            pivotRow: i,
-            factor: factor,
-            matrix: JSON.parse(JSON.stringify(augmentedMatrix))
-          });
-        }
-      }
-
-      // Back substitution
-      const result = new Array(n).fill(0);
-      for (let i = n - 1; i >= 0; i--) {
-        let sum = 0;
-        for (let j = i + 1; j < n; j++) {
-          sum += augmentedMatrix[i][j] * result[j];
-        }
-        result[i] = (augmentedMatrix[i][n] - sum) / augmentedMatrix[i][i];
-      }
-
+      const { solution: result, steps: newSteps } =
+        method === 'gauss-jordan' ? solveGaussJordan(matrix) : solveGauss(matrix);
       setSolution(result);
       setSteps(newSteps);
     } catch (err) {
@@ -105,109 +53,87 @@ const Gauss = () => {
     }
   };
 
-
-  const renderStep = (step, index) => {
-    return (
-      <div key={index} className="mb-4 p-4 border rounded">
-        <div className="text-sm font-medium mb-2">
-          Paso {index + 1}: {step.type === 'swap' 
-            ? `Intercambiando fila ${step.row1 + 1} con fila ${step.row2 + 1}` 
-            : `Eliminando fila ${step.targetRow + 1} usando fila ${step.pivotRow + 1} con factor ${step.factor.toFixed(2)}`}
-        </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full border">
-            <tbody>
-              {step.matrix.map((row, i) => (
-                <tr key={i}>
-                  {row.map((cell, j) => (
-                    <td key={j} className="p-2 border text-center">
-                      {cell.toFixed(4)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
-
   return (
-    <div className="container mx-auto p-4 max-w-5xl">
-      <h1 className="text-2xl font-bold mb-6">Método de Eliminación Gaussiana</h1>
-      
+    <div className="container mx-auto p-4 max-w-6xl">
       <div className="mb-6">
-        <div className="flex items-center space-x-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">
-              Número de ecuaciones (mínimo 2):
-            </label>
-            <input
-              type="number"
-              value={customSize}
-              onChange={handleSizeChange}
-              min="2"
-              className="w-24 p-2 border rounded"
-              placeholder="Ej: 3"
-            />
+        <h1 className="text-3xl font-extrabold tracking-tight">Método de Eliminación Gaussiana</h1>
+        <p className="text-sm text-gray-600 mt-1">Lleva la matriz aumentada a forma escalonada y resuelve por sustitución hacia atrás. También puedes usar Gauss-Jordan (RREF).</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-1">
+          <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+            <h2 className="text-base font-semibold text-gray-800 mb-3">Configuración</h2>
+            <div className="flex items-end flex-wrap gap-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">Número de ecuaciones</label>
+                <input
+                  type="number"
+                  value={customSize}
+                  onChange={handleSizeChange}
+                  min="2"
+                  className="w-28 p-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ej: 3"
+                />
+              </div>
+              <div className="text-sm text-gray-600">{size} ecuación{size !== 1 ? 'es' : ''} con {size} incógnita{size !== 1 ? 's' : ''}</div>
+            </div>
+            <div className="mt-3">
+              <label className="block text-sm font-medium mb-1">Método</label>
+              <select value={method} onChange={(e) => setMethod(e.target.value)} className="p-2 border rounded w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="gauss">Gauss (Eliminación)</option>
+                <option value="gauss-jordan">Gauss-Jordan (RREF)</option>
+              </select>
+            </div>
+            <div className="flex gap-3 mt-4">
+              <button onClick={gaussElimination} className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Resolver</button>
+              <button onClick={() => { setMatrix(Array(size).fill().map(() => Array(size + 1).fill(0))); setSolution(null); setSteps([]); setError(''); }} className="px-4 py-2 bg-gray-100 text-gray-800 rounded hover:bg-gray-200">Limpiar</button>
+            </div>
+            {error && (<div className="text-red-700 bg-red-50 border border-red-200 p-2 rounded text-sm mt-4">{error}</div>)}
           </div>
-          <div className="text-sm text-gray-600 mt-6">
-            {size} ecuación{size !== 1 ? 'es' : ''} con {size} incógnita{size !== 1 ? 's' : ''}
+        </div>
+
+        <div className="lg:col-span-2">
+          <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+            <h2 className="text-base font-semibold text-gray-800 mb-3">Matriz aumentada</h2>
+            <p className="text-xs text-gray-500 mb-2">Coeficientes (X1..Xn) y términos independientes (b). Se admiten decimales con punto o coma.</p>
+            <Matriz rows={size} cols={size + 1} onChange={handleMatrixChange} initialData={matrix} />
           </div>
         </div>
       </div>
 
-      <div className="mb-6">
-        <p className="text-sm font-medium mb-2">
-          Ingrese la matriz aumentada (coeficientes y términos independientes):
-        </p>
-        <Matriz 
-          rows={size}
-          cols={size + 1}
-          onChange={handleMatrixChange}
-          initialData={matrix}
-          className="mb-4"
-        />
-        {error && (
-          <div className="text-red-600 text-sm mt-2">
-            {error}
-          </div>
-        )}
-      </div>
+      {(solution || steps.length > 0) && (
+        <div className="mt-8 grid gap-6 lg:grid-cols-3">
+          {solution && (
+            <div className="lg:col-span-1">
+              <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                <h2 className="text-base font-semibold text-gray-800 mb-3">Solución</h2>
+                <div className="max-w-xs">
+                  <table className="w-full text-sm border-separate border-spacing-0">
+                    <tbody>
+                      {solution.map((value, i) => (
+                        <tr key={i}>
+                          <td className="px-3 py-1.5 border-b border-gray-200">X<sub>{i + 1}</sub></td>
+                          <td className="px-3 py-1.5 border-b border-gray-200 text-right font-mono tabular-nums">{value.toFixed(6)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
 
-      <button 
-        onClick={gaussElimination}
-        className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 mb-6"
-      >
-        Resolver
-      </button>
-
-      {solution && (
-        <div className="my-8">
-          <h2 className="text-xl font-semibold mb-4">Solución:</h2>
-          <div className="max-w-xs">
-            <table className="w-full border">
-              <tbody>
-                {solution.map((value, i) => (
-                  <tr key={i}>
-                    <td className="p-2 border">X<sub>{i + 1}</sub></td>
-                    <td className="p-2 border">=</td>
-                    <td className="p-2 border text-right">{value.toFixed(6)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {steps.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-xl font-semibold mb-4">Pasos de la solución:</h2>
-          <div className="space-y-4">
-            {steps.map((step, i) => renderStep(step, i))}
-          </div>
+          {steps.length > 0 && (
+            <div className="lg:col-span-2">
+              <div className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+                <h2 className="text-base font-semibold text-gray-800 mb-3">Pasos de la solución</h2>
+                <div className="space-y-4">
+                  {steps.map((step, i) => (<StepCard key={i} step={step} index={i} />))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
